@@ -12,6 +12,7 @@ import com.gitopscontrolcenter.service.interfaces.RollbackService;
 import com.gitopscontrolcenter.service.interfaces.RolloutService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -205,11 +206,46 @@ public class RolloutServiceImpl implements RolloutService {
         RolloutRecord record = getEntity(applicationName);
         record.setPhase("Progressing");
         record.setAnalysisStatus("Evaluating");
+        if (record.getCanaryVersion() == null) {
+            record.setCanaryVersion(applicationName + ":candidate-v" + (int)(Math.random() * 900 + 100));
+        }
         record.setCurrentWeight(10);
         record.setCurrentStep(1);
         RolloutRecord updated = rolloutRecordRepository.save(record);
-        activityService.recordActivity("ROLLOUT_RETRY", "Rollout Retried", "Rollout reset to initial 10% canary stage", applicationName, "INFO");
+        activityService.recordActivity("ROLLOUT_RETRY", "New Progressive Canary Initiated",
+                "Progressive canary rollout reset to Step 1 (10% traffic) for " + applicationName, applicationName, "INFO");
         return mapToResponse(updated);
+    }
+
+    @Scheduled(fixedRate = 15000, initialDelay = 10000)
+    public void autoProgressCanaryRollout() {
+        boolean isK8sCluster = System.getenv("KUBERNETES_SERVICE_HOST") != null;
+        if (isK8sCluster) {
+            return; // In live Kubernetes cluster, Argo Rollouts controller handles native auto-progression
+        }
+
+        RolloutRecord record = rolloutRecordRepository.findByApplicationName("cloudcart-backend").orElse(null);
+        if (record == null) return;
+
+        // Check active fault mode
+        String activeFault = experimentRepository.findTopByActiveTrueOrderByStartedAtDesc()
+                .map(exp -> exp.getMode())
+                .orElse("NORMAL");
+
+        if (!"NORMAL".equalsIgnoreCase(activeFault)) {
+            // Fault is active! If rollout was progressing, trigger automated abort & rollback
+            if ("Progressing".equalsIgnoreCase(record.getPhase())) {
+                log.warn("Canary metric breach detected under active fault mode '{}'. Aborting rollout automatically.", activeFault);
+                getRolloutByApplication("cloudcart-backend");
+            }
+            return;
+        }
+
+        // If healthy & progressing, automatically step forward: 10% -> 20% -> 30% ... -> 100%
+        if ("Progressing".equalsIgnoreCase(record.getPhase()) && record.getCurrentWeight() < 100) {
+            log.info("Metric gates passed for step {} ({}%). Auto-progressing canary rollout...", record.getCurrentStep(), record.getCurrentWeight());
+            promoteRollout("cloudcart-backend");
+        }
     }
 
     private RolloutRecord getEntity(String appName) {
