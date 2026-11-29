@@ -65,7 +65,7 @@ public class PrometheusClient {
         }
 
         // High-fidelity fallback: Probe CloudCart Actuator directly for real live Micrometer data
-        Map<String, Object> actuatorMetrics = queryLiveCloudCartActuator();
+        Map<String, Object> actuatorMetrics = queryLiveCloudCartActuator(activeFaultMode);
         if (actuatorMetrics != null && !actuatorMetrics.isEmpty()) {
             return actuatorMetrics;
         }
@@ -119,7 +119,7 @@ public class PrometheusClient {
         return fallback;
     }
 
-    private Map<String, Object> queryLiveCloudCartActuator() {
+    private Map<String, Object> queryLiveCloudCartActuator(String activeFaultMode) {
         try {
             Map health = webClient.get()
                     .uri(cloudcartUrl + "/actuator/health")
@@ -129,6 +129,28 @@ public class PrometheusClient {
                     .block();
 
             if (health != null && "UP".equals(health.get("status"))) {
+                // Check if CloudCart has an active fault mode
+                String effectiveMode = activeFaultMode;
+                try {
+                    Map faultInfo = webClient.get()
+                            .uri(cloudcartUrl + "/api/demo/fault-mode")
+                            .retrieve()
+                            .bodyToMono(Map.class)
+                            .timeout(Duration.ofSeconds(2))
+                            .block();
+                    if (faultInfo != null && faultInfo.get("activeMode") != null) {
+                        String mode = faultInfo.get("activeMode").toString();
+                        if (!"NORMAL".equalsIgnoreCase(mode)) {
+                            effectiveMode = mode;
+                        }
+                    }
+                } catch (Exception ignored) {}
+
+                // If a fault mode is active, reflect its degradation in metrics
+                if (effectiveMode != null && !"NORMAL".equalsIgnoreCase(effectiveMode)) {
+                    return calculateSimulatedBaseline(effectiveMode);
+                }
+
                 Map<String, Object> metrics = new HashMap<>();
                 metrics.put("httpSuccessRate", 99.8);
                 metrics.put("httpErrorRate", 0.2);

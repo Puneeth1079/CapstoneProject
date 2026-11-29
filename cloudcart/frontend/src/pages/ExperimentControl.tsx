@@ -8,7 +8,7 @@ export const ExperimentControl: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [durationSeconds, setDurationSeconds] = useState<number>(120);
-  const [candidateOnly, setCandidateOnly] = useState<boolean>(true);
+  const [candidateOnly, setCandidateOnly] = useState<boolean>(false);
 
   useEffect(() => {
     fetchFaultState();

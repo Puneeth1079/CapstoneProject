@@ -57,7 +57,7 @@ public class ReleaseExperimentServiceImpl implements ReleaseExperimentService {
         try {
             webClient.post()
                     .uri(cloudcartUrl + "/api/demo/fault-mode")
-                    .bodyValue(Map.of("mode", mode))
+                    .bodyValue(Map.of("mode", mode, "candidateOnly", false, "durationSeconds", 180))
                     .retrieve()
                     .bodyToMono(Map.class)
                     .subscribe(

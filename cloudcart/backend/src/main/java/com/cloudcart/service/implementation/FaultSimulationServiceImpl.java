@@ -248,12 +248,19 @@ public class FaultSimulationServiceImpl implements FaultSimulationService {
             return true; // Apply globally
         }
 
+        // If running in local standalone development (outside Kubernetes cluster),
+        // apply fault to this instance so local demonstrations function seamlessly
+        boolean isKubernetesEnvironment = System.getenv("KUBERNETES_SERVICE_HOST") != null;
+        if (!isKubernetesEnvironment) {
+            return true;
+        }
+
         // If target revision is explicitly specified, match against it
         if (targetRevision != null && !targetRevision.isBlank()) {
             return targetRevision.equalsIgnoreCase(appVersion) || targetRevision.equalsIgnoreCase(releaseType);
         }
 
-        // If candidate-only is requested without specific revision, only candidate/canary instances qualify
+        // If candidate-only is requested without specific revision in Kubernetes, only candidate/canary instances qualify
         return isCandidateInstance || "canary".equalsIgnoreCase(releaseType);
     }
 
