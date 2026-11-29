@@ -17,6 +17,7 @@ com\cloudcart\repository\UserRepository.class
 com\cloudcart\dto\CustomerResponse$CustomerResponseBuilder.class
 com\cloudcart\repository\ProductRepository.class
 com\cloudcart\repository\OrderItemRepository.class
+com\cloudcart\configuration\DataInitializer.class
 com\cloudcart\configuration\SecurityConfiguration.class
 com\cloudcart\CloudCartApplication.class
 com\cloudcart\controller\CustomerController.class

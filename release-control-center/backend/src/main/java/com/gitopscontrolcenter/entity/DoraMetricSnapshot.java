@@ -33,6 +33,21 @@ public class DoraMetricSnapshot {
     @Column(name = "mttr_minutes", nullable = false)
     private Double mttrMinutes;
 
+    @Column(name = "failed_recovery_time_minutes")
+    private Double failedDeploymentRecoveryTimeMinutes;
+
+    @Column(name = "deployment_rework_rate_pct")
+    private Double deploymentReworkRatePct;
+
+    @Column(name = "total_deployments")
+    private Long totalDeployments;
+
+    @Column(name = "failed_deployments")
+    private Long failedDeployments;
+
+    @Column(name = "successful_deployments")
+    private Long successfulDeployments;
+
     @Column(name = "snapshot_date")
     private ZonedDateTime snapshotDate;
 

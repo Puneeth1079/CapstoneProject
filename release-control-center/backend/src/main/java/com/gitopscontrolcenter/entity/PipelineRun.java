@@ -35,6 +35,27 @@ public class PipelineRun {
     @Column(nullable = false)
     private String conclusion;
 
+    @Column(name = "workflow_trigger")
+    private String trigger;
+
+    @Column(name = "build_status")
+    private String buildStatus;
+
+    @Column(name = "test_status")
+    private String testStatus;
+
+    @Column(name = "container_build_status")
+    private String containerBuildStatus;
+
+    @Column(name = "registry_publish_status")
+    private String registryPublishStatus;
+
+    @Column(name = "gitops_update_status")
+    private String gitopsUpdateStatus;
+
+    @Column(name = "html_url")
+    private String htmlUrl;
+
     @Column(name = "started_at")
     private ZonedDateTime startedAt;
 
@@ -48,8 +69,11 @@ public class PipelineRun {
     protected void onCreate() {
         if (startedAt == null) startedAt = ZonedDateTime.now();
         if (branch == null) branch = "main";
-        if (status == null) status = "completed";
-        if (conclusion == null) conclusion = "success";
-        if (durationSeconds == null) durationSeconds = 120;
+        if (trigger == null) trigger = "push";
+        if (buildStatus == null) buildStatus = "SUCCESS";
+        if (testStatus == null) testStatus = "SUCCESS";
+        if (containerBuildStatus == null) containerBuildStatus = "SUCCESS";
+        if (registryPublishStatus == null) registryPublishStatus = "SUCCESS";
+        if (gitopsUpdateStatus == null) gitopsUpdateStatus = "SUCCESS";
     }
 }

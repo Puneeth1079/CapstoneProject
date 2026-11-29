@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { devopsService } from '../services/devopsService';
 import { Metric } from '../types';
-import { LineChart as LineChartIcon, CheckCircle2, AlertTriangle, XCircle, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { LineChart as LineChartIcon, CheckCircle2, AlertTriangle, XCircle, TrendingUp, TrendingDown, Layers, ShieldCheck, Activity } from 'lucide-react';
 
 export const Metrics: React.FC = () => {
   const [metrics, setMetrics] = useState<Metric[]>([]);
@@ -21,9 +21,9 @@ export const Metrics: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
           <LineChartIcon className="w-7 h-7 text-blue-400" />
-          <span>Prometheus Golden Signal Metrics</span>
+          <span>Prometheus Golden Signals & Progressive Analysis</span>
         </h1>
-        <p className="text-slate-400 text-sm">Real-time metrics scraped from CloudCart Spring Boot Actuator / Micrometer</p>
+        <p className="text-slate-400 text-sm">Real-time metrics with candidate vs stable side-by-side comparison for automated canary evaluation</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -42,6 +42,24 @@ export const Metrics: React.FC = () => {
               }`}>
                 {m.status}
               </span>
+            </div>
+
+            {/* Stable vs Candidate Comparison Grid */}
+            <div className="grid grid-cols-2 gap-2 p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs font-mono">
+              <div className="border-r border-slate-800 pr-2">
+                <span className="text-[10px] text-emerald-400 flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3" /> Stable Release
+                </span>
+                <span className="text-slate-200 font-bold mt-0.5 block">{m.stableValue || 'N/A'}</span>
+              </div>
+              <div className="pl-2">
+                <span className="text-[10px] text-cyan-400 flex items-center gap-1">
+                  <Activity className="w-3 h-3" /> Candidate Canary
+                </span>
+                <span className={`font-bold mt-0.5 block ${m.status === 'FAIL' ? 'text-red-400' : 'text-slate-200'}`}>
+                  {m.candidateValue || m.currentValue}
+                </span>
+              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400">

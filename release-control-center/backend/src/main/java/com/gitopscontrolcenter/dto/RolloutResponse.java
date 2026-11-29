@@ -21,8 +21,13 @@ public class RolloutResponse {
     private String stableVersion;
     private String canaryVersion;
     private Integer currentWeight;
+    private Integer stableWeight;
+    private Integer canaryWeight;
     private Integer currentStep;
     private Integer totalSteps;
+    private List<Integer> canarySteps;
+    private Integer observationSeconds;
+    private String rolloutProfile; // DEMONSTRATION or STANDARD
     private String phase;
     private String analysisStatus;
     private ZonedDateTime startedAt;

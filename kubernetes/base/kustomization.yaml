@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: cloudcart-system
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - cloudcart-frontend.yaml
+  - ingress.yaml
+  - ../../argo-rollouts/services/cloudcart-services.yaml
+  - ../../argo-rollouts/analysis-templates/prometheus-analysis.yaml
+  - ../../argo-rollouts/rollouts/cloudcart-backend-rollout.yaml

@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { faultService } from '../services/faultService';
 import { FaultModeState } from '../types';
-import { Flame, RefreshCw, ShieldAlert, CheckCircle, Clock, AlertTriangle, Cpu, HardDrive } from 'lucide-react';
+import { Flame, RefreshCw, ShieldAlert, CheckCircle, Clock, AlertTriangle, Cpu, HardDrive, Target, Timer } from 'lucide-react';
 
 export const ExperimentControl: React.FC = () => {
   const [faultState, setFaultState] = useState<FaultModeState | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [durationSeconds, setDurationSeconds] = useState<number>(120);
+  const [candidateOnly, setCandidateOnly] = useState<boolean>(true);
 
   useEffect(() => {
     fetchFaultState();
+    const interval = setInterval(fetchFaultState, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   const fetchFaultState = () => {
@@ -20,9 +24,15 @@ export const ExperimentControl: React.FC = () => {
     setLoading(true);
     setMessage(null);
     try {
-      const updated = await faultService.setFaultMode(mode);
+      const updated = await faultService.setFaultMode(
+        mode,
+        mode === 'HTTP_ERRORS' ? 0.50 : undefined,
+        mode === 'HIGH_LATENCY' ? 2500 : undefined,
+        durationSeconds,
+        candidateOnly
+      );
       setFaultState(updated);
-      setMessage(`Activated failure mode: ${mode}`);
+      setMessage(`Activated failure mode: ${mode} (${durationSeconds}s auto-expiration, Candidate Only: ${candidateOnly ? 'YES' : 'NO'})`);
     } catch (err: any) {
       setMessage(`Failed to set fault mode: ${err.message}`);
     } finally {
@@ -36,7 +46,7 @@ export const ExperimentControl: React.FC = () => {
     try {
       const reset = await faultService.resetFaultMode();
       setFaultState(reset);
-      setMessage('System restored to NORMAL operation.');
+      setMessage('System restored to NORMAL baseline operation.');
     } catch (err: any) {
       setMessage(`Failed to reset: ${err.message}`);
     } finally {
@@ -48,9 +58,9 @@ export const ExperimentControl: React.FC = () => {
     { mode: 'NORMAL', label: 'Normal Baseline', desc: 'No faults. High success rate, low latency.', icon: CheckCircle, color: 'border-emerald-700 bg-emerald-950/20 text-emerald-400' },
     { mode: 'HIGH_LATENCY', label: 'High Latency Injection', desc: 'Injects bounded 2.5s request delays for P95 breach.', icon: Clock, color: 'border-amber-700 bg-amber-950/20 text-amber-400' },
     { mode: 'HTTP_ERRORS', label: 'HTTP 500 Error Storm', desc: 'Returns controlled HTTP 500 responses on 50% requests.', icon: ShieldAlert, color: 'border-red-700 bg-red-950/20 text-red-400' },
-    { mode: 'FAILED_TRANSACTIONS', label: 'Transaction Failures', desc: 'Forces order placement transaction failures.', icon: AlertTriangle, color: 'border-orange-700 bg-orange-950/20 text-orange-400' },
-    { mode: 'CPU_PRESSURE', label: 'CPU Load Stress', desc: 'Executes safe CPU computation spikes.', icon: Cpu, color: 'border-purple-700 bg-purple-950/20 text-purple-400' },
-    { mode: 'MEMORY_PRESSURE', label: 'Memory Allocation Stress', desc: 'Simulates high memory allocation buffers.', icon: HardDrive, color: 'border-blue-700 bg-blue-950/20 text-blue-400' },
+    { mode: 'FAILED_TRANSACTIONS', label: 'Transaction Failures', desc: 'Forces order placement transaction failures without corrupting DB.', icon: AlertTriangle, color: 'border-orange-700 bg-orange-950/20 text-orange-400' },
+    { mode: 'CPU_PRESSURE', label: 'CPU Load Stress', desc: 'Executes safe CPU computation spikes on candidate.', icon: Cpu, color: 'border-purple-700 bg-purple-950/20 text-purple-400' },
+    { mode: 'MEMORY_PRESSURE', label: 'Memory Allocation Stress', desc: 'Allocates bounded temporary heap buffers (approx 50MB).', icon: HardDrive, color: 'border-blue-700 bg-blue-950/20 text-blue-400' },
   ];
 
   return (
@@ -73,6 +83,38 @@ export const ExperimentControl: React.FC = () => {
         </button>
       </div>
 
+      {/* Experiment Controls Config Bar */}
+      <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div className="flex items-center space-x-3">
+          <Timer className="w-4 h-4 text-blue-400" />
+          <span className="font-semibold text-slate-300">Auto-Expiration Duration:</span>
+          <select
+            value={durationSeconds}
+            onChange={(e) => setDurationSeconds(Number(e.target.value))}
+            className="bg-slate-950 border border-slate-700 text-slate-200 rounded-lg px-3 py-1 font-mono"
+          >
+            <option value={30}>30 seconds</option>
+            <option value={60}>60 seconds (1 min)</option>
+            <option value={120}>120 seconds (2 mins - Demo)</option>
+            <option value={300}>300 seconds (5 mins)</option>
+          </select>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <Target className="w-4 h-4 text-amber-400" />
+          <span className="font-semibold text-slate-300">Canary Protection:</span>
+          <label className="flex items-center space-x-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={candidateOnly}
+              onChange={(e) => setCandidateOnly(e.target.checked)}
+              className="rounded bg-slate-950 border-slate-700 text-blue-600 focus:ring-0"
+            />
+            <span className="text-slate-300">Target Candidate Only (Protect Stable)</span>
+          </label>
+        </div>
+      </div>
+
       {faultState && (
         <div className="p-6 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
@@ -89,9 +131,13 @@ export const ExperimentControl: React.FC = () => {
             </div>
             <p className="text-sm text-slate-400 mt-1">{faultState.description}</p>
           </div>
-          <div className="text-right text-xs text-slate-500 font-mono">
-            <p>Prometheus Metric Tag: cloudcart.fault.active</p>
-            <p>Last Updated: {new Date(faultState.updatedTime).toLocaleTimeString()}</p>
+
+          <div className="text-right text-xs text-slate-400 font-mono space-y-1">
+            {faultState.remainingSeconds != null && faultState.active && (
+              <p className="text-amber-400 font-bold">Auto-Expires In: {faultState.remainingSeconds}s</p>
+            )}
+            <p>Target: {faultState.candidateOnly ? 'Candidate Release Only' : 'All Instances'}</p>
+            <p>Instance: {faultState.releaseType || 'stable'} ({faultState.appVersion || 'v1.0.0'})</p>
           </div>
         </div>
       )}

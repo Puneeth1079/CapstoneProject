@@ -1,1 +1,3 @@
+com\cloudcart\FaultSimulationServiceTest.class
 com\cloudcart\CloudCartApplicationTests.class
+com\cloudcart\OrderServiceTest.class

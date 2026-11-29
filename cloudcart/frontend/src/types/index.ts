@@ -78,4 +78,11 @@ export interface FaultModeState {
   active: boolean;
   description: string;
   updatedTime: string;
+  durationSeconds?: number;
+  remainingSeconds?: number;
+  candidateOnly?: boolean;
+  targetRevision?: string;
+  isCandidateInstance?: boolean;
+  appVersion?: string;
+  releaseType?: string;
 }

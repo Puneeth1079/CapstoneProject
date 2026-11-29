@@ -1,0 +1,58 @@
+name: Pull Request Continuous Integration Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cloudcart/**'
+      - 'release-control-center/**'
+
+concurrency:
+  group: pr-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-cloudcart-backend:
+    name: CloudCart Backend Test Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+      - name: Maven Build & Unit Tests
+        working-directory: cloudcart/backend
+        run: mvn clean test
+
+  validate-cloudcart-frontend:
+    name: CloudCart Frontend Build Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: cloudcart/frontend/package-lock.json
+      - name: Install & Build
+        working-directory: cloudcart/frontend
+        run: |
+          npm ci
+          npm run build
+
+  validate-control-center:
+    name: GitOps Control Center Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+      - name: Control Center Backend Tests
+        working-directory: release-control-center/backend
+        run: mvn clean test

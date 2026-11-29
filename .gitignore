@@ -1,0 +1,33 @@
+# Maven build artifacts
+**/target/
+target/
+*.class
+
+# Node / Frontend build artifacts
+**/node_modules/
+node_modules/
+**/dist/
+dist/
+.npm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Database & Local storage
+**/data/
+data/
+*.db
+*.mv.db
+*.trace.db
+
+# IDE & Editor artifacts
+.idea/
+*.iml
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db

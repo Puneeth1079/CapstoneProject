@@ -48,8 +48,13 @@ export interface Rollout {
   stableVersion: string;
   canaryVersion: string;
   currentWeight: number;
+  stableWeight?: number;
+  canaryWeight?: number;
   currentStep: number;
   totalSteps: number;
+  canarySteps?: number[];
+  observationSeconds?: number;
+  rolloutProfile?: string;
   phase: string;
   analysisStatus: string;
   startedAt: string;
@@ -60,6 +65,8 @@ export interface Rollout {
 export interface Metric {
   name: string;
   currentValue: string;
+  stableValue?: string;
+  candidateValue?: string;
   threshold: string;
   status: 'PASS' | 'FAIL' | 'WARNING';
   trend: 'STABLE' | 'IMPROVING' | 'DEGRADING';
@@ -74,6 +81,13 @@ export interface PipelineRun {
   author: string;
   status: string;
   conclusion: string;
+  trigger?: string;
+  buildStatus?: string;
+  testStatus?: string;
+  containerBuildStatus?: string;
+  registryPublishStatus?: string;
+  gitopsUpdateStatus?: string;
+  htmlUrl?: string;
   startedAt: string;
   durationSeconds: number;
   imageTag: string;
@@ -122,8 +136,16 @@ export interface DoraMetrics {
   leadTimeRating: string;
   changeFailureRatePct: number;
   changeFailureRateRating: string;
+  failedDeploymentRecoveryTimeMinutes?: number;
   mttrMinutes: number;
   mttrRating: string;
+  deploymentReworkRatePct?: number;
+  deploymentReworkRating?: string;
+  totalDeployments?: number;
+  successfulDeployments?: number;
+  failedDeployments?: number;
+  rollbackCount?: number;
+  trendData?: any[];
   historicalTrend?: any;
 }
 

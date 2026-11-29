@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: cloudcart-system
+
+resources:
+  - ../../base
+
+commonLabels:
+  environment: production
+  release-channel: canary-progressive
+
+images:
+  - name: ghcr.io/puneeth1079/capstoneproject/cloudcart-backend
+    newTag: v1.2.0
+  - name: ghcr.io/puneeth1079/capstoneproject/cloudcart-frontend
+    newTag: v1.2.0

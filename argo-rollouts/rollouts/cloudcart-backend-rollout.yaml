@@ -1,0 +1,117 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: cloudcart-backend
+  namespace: cloudcart-system
+  labels:
+    app: cloudcart-backend
+    app.kubernetes.io/name: cloudcart-backend
+    app.kubernetes.io/part-of: cloudcart
+spec:
+  replicas: 4
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: cloudcart-backend
+  strategy:
+    canary:
+      stableService: cloudcart-backend-stable
+      canaryService: cloudcart-backend-canary
+      trafficRouting:
+        nginx:
+          stableIngress: cloudcart-ingress
+      analysis:
+        templates:
+          - templateName: prometheus-analysis
+        args:
+          - name: service-name
+            value: cloudcart-backend-canary
+      steps:
+        # Ten configurable canary stages: 10% -> 20% -> 30% -> 40% -> 50% -> 60% -> 70% -> 80% -> 90% -> 100%
+        # Demonstration mode: 15s timed observation per stage
+        - setWeight: 10
+        - pause: { duration: 15s }
+        - setWeight: 20
+        - pause: { duration: 15s }
+        - setWeight: 30
+        - pause: { duration: 15s }
+        - setWeight: 40
+        - pause: { duration: 15s }
+        - setWeight: 50
+        - pause: { duration: 15s }
+        - setWeight: 60
+        - pause: { duration: 15s }
+        - setWeight: 70
+        - pause: { duration: 15s }
+        - setWeight: 80
+        - pause: { duration: 15s }
+        - setWeight: 90
+        - pause: { duration: 15s }
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app: cloudcart-backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8081"
+    spec:
+      containers:
+        - name: cloudcart-backend
+          image: ghcr.io/puneeth1079/capstoneproject/cloudcart-backend:v1.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres.cloudcart-system.svc:5432/cloudcart
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: password
+            - name: SPRING_DATASOURCE_DRIVER
+              value: org.postgresql.Driver
+            - name: SPRING_JPA_DDL_AUTO
+              value: update
+            - name: SPRING_FLYWAY_ENABLED
+              value: "false"
+            - name: SERVER_PORT
+              value: "8081"
+            - name: APP_VERSION
+              value: "v1.2.0"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3

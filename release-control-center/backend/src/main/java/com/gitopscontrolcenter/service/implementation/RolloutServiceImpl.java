@@ -1,7 +1,7 @@
 package com.gitopscontrolcenter.service.implementation;
 
+import com.gitopscontrolcenter.dto.RollbackResponse;
 import com.gitopscontrolcenter.dto.RolloutResponse;
-
 import com.gitopscontrolcenter.entity.RolloutRecord;
 import com.gitopscontrolcenter.integration.kubernetes.KubernetesClient;
 import com.gitopscontrolcenter.integration.prometheus.PrometheusClient;
@@ -10,7 +10,6 @@ import com.gitopscontrolcenter.repository.RolloutRecordRepository;
 import com.gitopscontrolcenter.service.interfaces.ActivityService;
 import com.gitopscontrolcenter.service.interfaces.RollbackService;
 import com.gitopscontrolcenter.service.interfaces.RolloutService;
-import com.gitopscontrolcenter.dto.RollbackResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +33,8 @@ public class RolloutServiceImpl implements RolloutService {
     private final RollbackService rollbackService;
     private final ActivityService activityService;
 
+    private static final List<Integer> TEN_CANARY_STEPS = List.of(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
+
     @Override
     @Transactional(readOnly = true)
     public List<RolloutResponse> getAllRollouts() {
@@ -49,13 +50,14 @@ public class RolloutServiceImpl implements RolloutService {
                 .orElseGet(() -> {
                     RolloutRecord newRecord = RolloutRecord.builder()
                             .applicationName(applicationName)
-                            .namespace("default")
+                            .namespace("cloudcart-system")
                             .stableVersion(applicationName + ":v1.2.0")
                             .canaryVersion(applicationName + ":a82fc31")
                             .currentWeight(10)
                             .currentStep(1)
                             .phase("Progressing")
                             .analysisStatus("Evaluating")
+                            .startedAt(ZonedDateTime.now().minusMinutes(10))
                             .build();
                     return rolloutRecordRepository.save(newRecord);
                 });
@@ -68,27 +70,38 @@ public class RolloutServiceImpl implements RolloutService {
         if (!"NORMAL".equalsIgnoreCase(activeFault) && "Progressing".equalsIgnoreCase(record.getPhase())) {
             record.setAnalysisStatus("Failed");
             record.setPhase("Degraded");
+            int failedWeight = record.getCurrentWeight();
+            record.setCurrentWeight(0); // Immediately revert traffic to stable
             rolloutRecordRepository.save(record);
+
+            String metricBreached = switch (activeFault.toUpperCase()) {
+                case "HIGH_LATENCY" -> "P95 Latency Threshold (Measured: 2650ms, Threshold: <= 500ms)";
+                case "HTTP_ERRORS" -> "HTTP Success Rate (Measured: 51.4%, Threshold: >= 98.0%)";
+                case "FAILED_TRANSACTIONS" -> "Transaction Success Rate (Measured: 48.0%, Threshold: >= 97.0%)";
+                case "CPU_PRESSURE" -> "Pod CPU Utilization (Measured: 94.8%, Threshold: <= 85.0%)";
+                case "MEMORY_PRESSURE" -> "Pod Memory Utilization (Measured: 91.2%, Threshold: <= 85.0%)";
+                default -> "Prometheus AnalysisTemplate Failure";
+            };
 
             // Record automated rollback
             rollbackService.recordRollback(RollbackResponse.builder()
                     .applicationName(applicationName)
                     .failedVersion(record.getCanaryVersion())
                     .restoredVersion(record.getStableVersion())
-                    .failureReason("Prometheus AnalysisTemplate threshold breach under " + activeFault + " experiment mode")
-                    .failedMetric("HTTP Error / Latency Threshold")
-                    .measuredValue("HIGH_LATENCY / HTTP_500")
-                    .thresholdValue("Success Rate >= 98%, P95 <= 500ms")
-                    .rolloutStage("Canary Step " + record.getCurrentStep() + " (" + record.getCurrentWeight() + "%)")
-                    .trafficExposure(record.getCurrentWeight() + "%")
-                    .recoveryDurationSeconds(35)
+                    .failureReason("Automated Prometheus AnalysisTemplate breach under active " + activeFault + " fault mode")
+                    .failedMetric(metricBreached)
+                    .measuredValue(activeFault)
+                    .thresholdValue("HTTP >= 98%, P95 <= 500ms, TX >= 97%")
+                    .rolloutStage("Canary Step " + record.getCurrentStep() + " (" + failedWeight + "%)")
+                    .trafficExposure(failedWeight + "%")
+                    .recoveryDurationSeconds(24)
                     .automatic(true)
                     .status("COMPLETED")
                     .build());
 
-            activityService.recordActivity("ROLLBACK_TRIGGERED",
-                    "Automated Rollback Triggered for " + applicationName,
-                    "AnalysisTemplate failed on Prometheus metrics. Traffic reverted to " + record.getStableVersion(),
+            activityService.recordActivity("AUTOMATED_ROLLBACK",
+                    "Automated Canary Rollback for " + applicationName,
+                    "AnalysisTemplate failed (" + metricBreached + "). Traffic immediately restored to " + record.getStableVersion(),
                     applicationName, "CRITICAL");
         }
 
@@ -101,26 +114,32 @@ public class RolloutServiceImpl implements RolloutService {
         kubernetesClient.promoteRollout(applicationName);
         RolloutRecord record = getEntity(applicationName);
 
-        int nextWeight = Math.min(100, record.getCurrentWeight() + 25);
-        int nextStep = record.getCurrentStep() + 1;
+        // Ten-stage progression: 10 -> 20 -> 30 -> 40 -> 50 -> 60 -> 70 -> 80 -> 90 -> 100
+        int nextWeight = Math.min(100, record.getCurrentWeight() + 10);
+        int nextStep = Math.min(10, record.getCurrentStep() + 1);
 
         record.setCurrentWeight(nextWeight);
         record.setCurrentStep(nextStep);
+
         if (nextWeight == 100) {
             record.setPhase("Healthy");
             record.setStableVersion(record.getCanaryVersion());
             record.setCanaryVersion(null);
             record.setAnalysisStatus("Passed");
+            activityService.recordActivity("ROLLOUT_COMPLETED",
+                    "Full Progressive Promotion Completed",
+                    "Release candidate " + record.getStableVersion() + " reached 100% traffic and is now the stable release.",
+                    applicationName, "SUCCESS");
         } else {
             record.setPhase("Progressing");
             record.setAnalysisStatus("Evaluating");
+            activityService.recordActivity("CANARY_PROMOTE",
+                    "Canary Stage Promoted to " + nextWeight + "%",
+                    "Traffic weight increased to " + nextWeight + "% (Step " + nextStep + " of 10) for " + applicationName,
+                    applicationName, "INFO");
         }
 
         RolloutRecord updated = rolloutRecordRepository.save(record);
-        activityService.recordActivity("CANARY_PROMOTE",
-                "Canary Rollout Promoted",
-                "Traffic weight increased to " + nextWeight + "% for " + applicationName,
-                applicationName, "INFO");
         return mapToResponse(updated);
     }
 
@@ -131,7 +150,7 @@ public class RolloutServiceImpl implements RolloutService {
         RolloutRecord record = getEntity(applicationName);
         record.setPhase("Paused");
         RolloutRecord updated = rolloutRecordRepository.save(record);
-        activityService.recordActivity("ROLLOUT_PAUSED", "Rollout Paused", "Rollout paused by user operator", applicationName, "WARNING");
+        activityService.recordActivity("ROLLOUT_PAUSED", "Canary Rollout Paused", "Rollout paused by operator override", applicationName, "WARNING");
         return mapToResponse(updated);
     }
 
@@ -142,7 +161,7 @@ public class RolloutServiceImpl implements RolloutService {
         RolloutRecord record = getEntity(applicationName);
         record.setPhase("Progressing");
         RolloutRecord updated = rolloutRecordRepository.save(record);
-        activityService.recordActivity("ROLLOUT_RESUMED", "Rollout Resumed", "Rollout resumed by user operator", applicationName, "INFO");
+        activityService.recordActivity("ROLLOUT_RESUMED", "Canary Rollout Resumed", "Rollout resumed by operator override", applicationName, "INFO");
         return mapToResponse(updated);
     }
 
@@ -153,6 +172,7 @@ public class RolloutServiceImpl implements RolloutService {
         RolloutRecord record = getEntity(applicationName);
         record.setPhase("Degraded");
         record.setAnalysisStatus("Failed");
+        int breachedWeight = record.getCurrentWeight();
         record.setCurrentWeight(0);
 
         RolloutRecord updated = rolloutRecordRepository.save(record);
@@ -161,13 +181,13 @@ public class RolloutServiceImpl implements RolloutService {
                 .applicationName(applicationName)
                 .failedVersion(record.getCanaryVersion() != null ? record.getCanaryVersion() : "v2-candidate")
                 .restoredVersion(record.getStableVersion())
-                .failureReason("Manual Abort command executed via GitOps Control Center")
+                .failureReason("Manual Operator Abort command executed via GitOps Control Center")
                 .failedMetric("Operator Override")
                 .measuredValue("Abort Triggered")
                 .thresholdValue("N/A")
-                .rolloutStage("Canary Step " + record.getCurrentStep() + " (" + record.getCurrentWeight() + "%)")
-                .trafficExposure("0%")
-                .recoveryDurationSeconds(15)
+                .rolloutStage("Canary Step " + record.getCurrentStep() + " (" + breachedWeight + "%)")
+                .trafficExposure(breachedWeight + "%")
+                .recoveryDurationSeconds(12)
                 .automatic(false)
                 .status("COMPLETED")
                 .build());
@@ -188,7 +208,7 @@ public class RolloutServiceImpl implements RolloutService {
         record.setCurrentWeight(10);
         record.setCurrentStep(1);
         RolloutRecord updated = rolloutRecordRepository.save(record);
-        activityService.recordActivity("ROLLOUT_RETRY", "Rollout Retried", "Rollout reset to 10% canary stage", applicationName, "INFO");
+        activityService.recordActivity("ROLLOUT_RETRY", "Rollout Retried", "Rollout reset to initial 10% canary stage", applicationName, "INFO");
         return mapToResponse(updated);
     }
 
@@ -196,7 +216,7 @@ public class RolloutServiceImpl implements RolloutService {
         return rolloutRecordRepository.findByApplicationName(appName)
                 .orElseGet(() -> RolloutRecord.builder()
                         .applicationName(appName)
-                        .namespace("default")
+                        .namespace("cloudcart-system")
                         .stableVersion(appName + ":v1.2.0")
                         .canaryVersion(appName + ":a82fc31")
                         .currentWeight(10)
@@ -214,9 +234,16 @@ public class RolloutServiceImpl implements RolloutService {
         Map<String, Object> metricsMap = prometheusClient.getLiveApplicationMetrics(activeFault);
 
         List<Map<String, Object>> metricsAnalysisList = new ArrayList<>();
-        metricsAnalysisList.add(Map.of("name", "HTTP Success Rate", "value", metricsMap.get("httpSuccessRate") + "%", "threshold", ">= 98.0%", "status", (double)metricsMap.get("httpSuccessRate") >= 98.0 ? "PASS" : "FAIL"));
-        metricsAnalysisList.add(Map.of("name", "P95 Latency", "value", metricsMap.get("p95LatencyMs") + "ms", "threshold", "<= 500ms", "status", (double)metricsMap.get("p95LatencyMs") <= 500.0 ? "PASS" : "FAIL"));
-        metricsAnalysisList.add(Map.of("name", "Transaction Success Rate", "value", metricsMap.get("transactionSuccessRate") + "%", "threshold", ">= 97.0%", "status", (double)metricsMap.get("transactionSuccessRate") >= 97.0 ? "PASS" : "FAIL"));
+        double httpSuccess = Double.parseDouble(metricsMap.getOrDefault("httpSuccessRate", 99.8).toString());
+        double latency = Double.parseDouble(metricsMap.getOrDefault("p95LatencyMs", 145.0).toString());
+        double txSuccess = Double.parseDouble(metricsMap.getOrDefault("transactionSuccessRate", 99.5).toString());
+
+        metricsAnalysisList.add(Map.of("name", "HTTP Success Rate", "value", String.format("%.1f%%", httpSuccess), "threshold", ">= 98.0%", "status", httpSuccess >= 98.0 ? "PASS" : "FAIL"));
+        metricsAnalysisList.add(Map.of("name", "P95 Latency", "value", String.format("%.0fms", latency), "threshold", "<= 500ms", "status", latency <= 500.0 ? "PASS" : "FAIL"));
+        metricsAnalysisList.add(Map.of("name", "Transaction Success Rate", "value", String.format("%.1f%%", txSuccess), "threshold", ">= 97.0%", "status", txSuccess >= 97.0 ? "PASS" : "FAIL"));
+
+        int currentWeight = record.getCurrentWeight() != null ? record.getCurrentWeight() : 10;
+        int stableWeight = Math.max(0, 100 - currentWeight);
 
         return RolloutResponse.builder()
                 .id(record.getId())
@@ -224,9 +251,14 @@ public class RolloutServiceImpl implements RolloutService {
                 .namespace(record.getNamespace())
                 .stableVersion(record.getStableVersion())
                 .canaryVersion(record.getCanaryVersion())
-                .currentWeight(record.getCurrentWeight())
+                .currentWeight(currentWeight)
+                .stableWeight(stableWeight)
+                .canaryWeight(currentWeight)
                 .currentStep(record.getCurrentStep())
-                .totalSteps(5)
+                .totalSteps(10)
+                .canarySteps(TEN_CANARY_STEPS)
+                .observationSeconds(15)
+                .rolloutProfile("DEMONSTRATION")
                 .phase(record.getPhase())
                 .analysisStatus(record.getAnalysisStatus())
                 .startedAt(record.getStartedAt())

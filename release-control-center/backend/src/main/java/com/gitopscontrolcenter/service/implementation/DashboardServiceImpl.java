@@ -1,6 +1,8 @@
 package com.gitopscontrolcenter.service.implementation;
 
 import com.gitopscontrolcenter.dto.*;
+import com.gitopscontrolcenter.integration.argocd.ArgoCdClient;
+import com.gitopscontrolcenter.integration.prometheus.PrometheusClient;
 import com.gitopscontrolcenter.repository.*;
 import com.gitopscontrolcenter.service.interfaces.*;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,8 @@ public class DashboardServiceImpl implements DashboardService {
     private final RollbackService rollbackService;
     private final ActivityService activityService;
     private final KubernetesService kubernetesService;
+    private final ArgoCdClient argoCdClient;
+    private final PrometheusClient prometheusClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -35,14 +39,17 @@ public class DashboardServiceImpl implements DashboardService {
         List<RollbackResponse> recentRollbacks = rollbackService.getAllRollbacks();
         List<ActivityEventResponse> recentActivity = activityService.getRecentActivity();
 
+        boolean argoLive = argoCdClient.isLiveConnected();
+        boolean promLive = prometheusClient.isLiveConnected();
+
         return DashboardSummaryResponse.builder()
                 .heroMessage("Release confidently. Detect failures early. Roll back automatically.")
                 .totalApplications(totalApps)
                 .healthyApplications(healthyApps)
                 .activeRollouts(activeRollouts)
                 .failedDeployments(failedDeployments)
-                .argoCdStatus("Connected (Synced)")
-                .prometheusStatus("Connected (Scraping)")
+                .argoCdStatus(argoLive ? "Connected (Live API)" : "Standby (Declarative GitOps)")
+                .prometheusStatus(promLive ? "Connected (Prometheus API)" : "Standby (Direct Actuator)")
                 .clusterHealth(kubernetesService.getClusterStatus())
                 .activeRolloutSummary(activeRollout)
                 .doraSummary(doraSummary)

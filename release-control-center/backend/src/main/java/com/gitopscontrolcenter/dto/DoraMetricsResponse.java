@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -27,9 +28,21 @@ public class DoraMetricsResponse {
     private Double changeFailureRatePct;
     private String changeFailureRateRating;
     
-    // 4. Mean Time to Recovery
-    private Double mttrMinutes;
+    // 4. Failed Deployment Recovery Time (MTTR)
+    private Double failedDeploymentRecoveryTimeMinutes;
+    private Double mttrMinutes; // Academic backward compatibility
     private String mttrRating;
+    
+    // 5. Deployment Rework Rate
+    private Double deploymentReworkRatePct;
+    private String deploymentReworkRating;
 
+    // Persistent metrics counters
+    private Long totalDeployments;
+    private Long successfulDeployments;
+    private Long failedDeployments;
+    private Long rollbackCount;
+
+    private List<Map<String, Object>> trendData;
     private Map<String, Object> historicalTrend;
 }

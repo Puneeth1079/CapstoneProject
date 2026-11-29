@@ -38,7 +38,7 @@ devops:
     namespace: ${K8S_NAMESPACE:default}
   github:
     api-url: ${GITHUB_API_URL:https://api.github.com}
-    repo: ${GITHUB_REPO:org/capstone-gitops-platform}
+    repo: ${GITHUB_REPO:Puneeth1079/CapstoneProject}
     token: ${GITHUB_TOKEN:}
   cloudcart:
     url: ${CLOUDCART_URL:http://localhost:8081}

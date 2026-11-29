@@ -1,0 +1,223 @@
+name: CloudCart Automated GitOps CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'cloudcart/**'
+      - '.github/workflows/cloudcart-ci-cd.yml'
+  workflow_dispatch:
+    inputs:
+      force_build_all:
+        description: 'Force build and deployment of all components'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: cloudcart-release-pipeline
+  cancel-in-progress: false # Safe concurrency: never interrupt an in-flight rollout without explicit operator command
+
+permissions:
+  contents: write
+  packages: write
+  security-events: write
+  actions: read
+
+env:
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE_NAME: ${{ github.repository }}/cloudcart-backend
+  FRONTEND_IMAGE_NAME: ${{ github.repository }}/cloudcart-frontend
+
+jobs:
+  # -------------------------------------------------------------
+  # Job 1: Path Filter to Detect Affected Components
+  # -------------------------------------------------------------
+  changes:
+    name: Detect Component Changes
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]')"
+    outputs:
+      backend: ${{ steps.filter.outputs.backend || inputs.force_build_all }}
+      frontend: ${{ steps.filter.outputs.frontend || inputs.force_build_all }}
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Path Filter Check
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'cloudcart/backend/**'
+            frontend:
+              - 'cloudcart/frontend/**'
+
+  # -------------------------------------------------------------
+  # Job 2: CloudCart Java / Spring Boot Backend CI
+  # -------------------------------------------------------------
+  backend-ci:
+    name: Backend Build, Test & Container Publishing
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (Eclipse Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Maven Compilation & Automated Tests
+        working-directory: cloudcart/backend
+        run: |
+          echo "Starting Maven clean and test execution..."
+          mvn -B clean test
+          echo "Automated tests successfully completed."
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Backend Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./cloudcart/backend
+          file: ./cloudcart/backend/Dockerfile
+          load: true
+          tags: ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Container Vulnerability Scan with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ github.sha }}
+          format: 'table'
+          exit-code: '0' # Non-blocking in demonstration, reports CVEs
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Publish Immutable Candidate Image to GHCR
+        uses: docker/build-push-action@v5
+        with:
+          context: ./cloudcart/backend
+          file: ./cloudcart/backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:latest
+
+  # -------------------------------------------------------------
+  # Job 3: CloudCart React / Vite Frontend CI
+  # -------------------------------------------------------------
+  frontend-ci:
+    name: Frontend Build & Container Publishing
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: cloudcart/frontend/package-lock.json
+
+      - name: Install Dependencies & Build Frontend
+        working-directory: cloudcart/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Publish Frontend Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./cloudcart/frontend
+          file: ./cloudcart/frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # -------------------------------------------------------------
+  # Job 4: Automated GitOps Desired-State Manifest Update
+  # -------------------------------------------------------------
+  gitops-reconcile:
+    name: Automated GitOps Desired State Update
+    needs: [changes, backend-ci, frontend-ci]
+    if: always() && (needs.backend-ci.result == 'success' || needs.frontend-ci.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code with GitOps Write Access
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: main
+
+      - name: Setup Kustomize CLI
+        uses: imranismail/setup-kustomize@v2
+        with:
+          kustomize-version: "5.3.0"
+
+      - name: Update GitOps Production Manifests with Immutable Commit SHA
+        run: |
+          echo "Updating GitOps overlay manifests to target commit SHA: ${{ github.sha }}"
+          cd kubernetes/overlays/production
+          
+          if [ "${{ needs.backend-ci.result }}" = "success" ]; then
+            echo "Updating backend image tag..."
+            kustomize edit set image ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}=${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ github.sha }}
+          fi
+          
+          if [ "${{ needs.frontend-ci.result }}" = "success" ]; then
+            echo "Updating frontend image tag..."
+            kustomize edit set image ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ github.sha }}
+          fi
+          
+          cat kustomization.yaml
+
+      - name: Commit and Push GitOps Desired State Changes
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          
+          git add kubernetes/overlays/production/kustomization.yaml
+          
+          # Check if there are changes before committing
+          if git diff --staged --quiet; then
+            echo "No manifest changes to commit."
+          else
+            # CRITICAL: '[skip ci]' avoids triggering infinite recursive workflow runs!
+            git commit -m "ci(gitops): reconcile cloudcart candidate release ${{ github.sha }} [skip ci]"
+            git push origin main
+            echo "GitOps desired state updated successfully. Argo CD will automatically detect and reconcile."
+          fi

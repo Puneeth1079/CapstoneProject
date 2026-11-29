@@ -96,7 +96,7 @@ public class OrderServiceImpl implements OrderService {
                             return new ResourceNotFoundException("Product not found with id: " + itemReq.getProductId());
                         });
 
-                Inventory inventory = inventoryRepository.findByProductId(product.getId())
+                Inventory inventory = inventoryRepository.findByProductIdWithLock(product.getId())
                         .orElseThrow(() -> new ResourceNotFoundException("Inventory record missing for product id: " + product.getId()));
 
                 int availableStock = inventory.getQuantity() - inventory.getReservedQuantity();

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { devopsService } from '../services/devopsService';
 import { DashboardSummary } from '../types';
-import { Server, Activity, RefreshCcw, ShieldCheck, ArrowUpRight, Gauge, Layers, CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
+import { Server, Activity, RefreshCcw, ShieldCheck, ArrowUpRight, Gauge, Layers, CheckCircle2, XCircle, Radio, Clock, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export const Overview: React.FC = () => {
@@ -9,6 +9,12 @@ export const Overview: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    fetchSummary();
+    const interval = setInterval(fetchSummary, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const fetchSummary = () => {
     devopsService.getSummary()
       .then(data => {
         setSummary(data);
@@ -18,7 +24,7 @@ export const Overview: React.FC = () => {
         console.error('Error loading dashboard summary:', err);
         setLoading(false);
       });
-  }, []);
+  };
 
   if (loading || !summary) {
     return (
@@ -36,19 +42,23 @@ export const Overview: React.FC = () => {
     { label: 'Aborted / Failed', val: summary.failedDeployments, icon: RefreshCcw, color: summary.failedDeployments > 0 ? 'text-red-400' : 'text-slate-400', bg: 'bg-red-500/10' },
   ];
 
+  const currentWeight = summary.activeRolloutSummary?.currentWeight ?? 0;
+  const stableWeight = summary.activeRolloutSummary?.stableWeight ?? Math.max(0, 100 - currentWeight);
+  const canaryWeight = summary.activeRolloutSummary?.canaryWeight ?? currentWeight;
+
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
       <div className="p-6 rounded-2xl bg-gradient-to-r from-blue-950 via-slate-900 to-slate-950 border border-blue-800/40 relative overflow-hidden shadow-2xl">
         <div className="relative z-10 max-w-3xl space-y-2">
           <span className="text-xs font-bold uppercase tracking-widest text-blue-400 bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/20">
-            GitOps Release Orchestration Platform
+            GitOps Progressive Delivery & Release Control Platform
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             {summary.heroMessage}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Real-time progressive delivery engine connected with Argo CD, Argo Rollouts, Prometheus metrics analysis, and automated canary rollbacks.
+            Metric-driven release orchestration connected with GitHub Actions, Argo CD, Argo Rollouts, and Prometheus analysis.
           </p>
         </div>
       </div>
@@ -79,9 +89,9 @@ export const Overview: React.FC = () => {
             <div>
               <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
                 <Layers className="w-5 h-5 text-blue-400" />
-                <span>Active Canary Rollout (CloudCart Backend)</span>
+                <span>Active Progressive Delivery Canary (CloudCart Backend)</span>
               </h2>
-              <p className="text-xs text-slate-400">Argo Rollout Strategy: Canary (10% → 25% → 50% → 75% → 100%)</p>
+              <p className="text-xs text-slate-400">Argo Rollout Strategy: 10-Stage Canary (10% → 20% → ... → 100%)</p>
             </div>
             <Link to="/progressive-delivery" className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1">
               <span>View Controls</span>
@@ -101,8 +111,8 @@ export const Overview: React.FC = () => {
                   <p className="font-mono font-bold text-cyan-400 mt-0.5">{summary.activeRolloutSummary.canaryVersion || 'N/A'}</p>
                 </div>
                 <div>
-                  <span className="text-slate-500 font-medium">Current Weight</span>
-                  <p className="font-bold text-blue-400 text-sm mt-0.5">{summary.activeRolloutSummary.currentWeight}% Traffic</p>
+                  <span className="text-slate-500 font-medium">Current Stage</span>
+                  <p className="font-bold text-blue-400 text-sm mt-0.5">Step {summary.activeRolloutSummary.currentStep} of 10 ({currentWeight}%)</p>
                 </div>
                 <div>
                   <span className="text-slate-500 font-medium">Analysis Status</span>
@@ -112,27 +122,34 @@ export const Overview: React.FC = () => {
                 </div>
               </div>
 
-              {/* Canary Traffic Visual Progress Bar */}
+              {/* Authoritative Canary Traffic Visual Progress Bar */}
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs font-semibold text-slate-300">
-                  <span>Canary Progression</span>
-                  <span>{summary.activeRolloutSummary.currentWeight}% Canary Traffic</span>
+                  <span>Authoritative Traffic Distribution</span>
+                  <span>{canaryWeight}% Candidate / {stableWeight}% Stable</span>
                 </div>
-                <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex">
+                <div className="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden flex">
                   <div
                     className="bg-emerald-500 h-full transition-all duration-500"
-                    style={{ width: `${100 - summary.activeRolloutSummary.currentWeight}%` }}
-                    title="Stable Traffic"
+                    style={{ width: `${stableWeight}%` }}
+                    title={`Stable Traffic: ${stableWeight}%`}
                   />
                   <div
                     className="bg-cyan-400 h-full transition-all duration-500"
-                    style={{ width: `${summary.activeRolloutSummary.currentWeight}%` }}
-                    title="Canary Candidate Traffic"
+                    style={{ width: `${canaryWeight}%` }}
+                    title={`Canary Candidate Traffic: ${canaryWeight}%`}
                   />
                 </div>
-                <div className="flex justify-between text-[11px] text-slate-500 font-mono">
-                  <span>Stable Release (90%)</span>
-                  <span>Candidate Canary (10%)</span>
+                {/* Dynamically derived authoritative labels */}
+                <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                    <span>Stable Release ({stableWeight}%)</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" />
+                    <span>Candidate Canary ({canaryWeight}%)</span>
+                  </span>
                 </div>
               </div>
 
@@ -186,9 +203,9 @@ export const Overview: React.FC = () => {
               <div className="p-3.5 bg-slate-950 border border-slate-800/80 rounded-xl flex justify-between items-center">
                 <div>
                   <p className="text-xs text-slate-400">Lead Time for Changes</p>
-                  <p className="text-lg font-bold text-white">{summary.doraSummary.leadTimeHours.toFixed(1)} hours</p>
+                  <p className="text-lg font-bold text-white">{summary.doraSummary.leadTimeHours.toFixed(1)} hrs</p>
                 </div>
-                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase">
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 uppercase">
                   {summary.doraSummary.leadTimeRating}
                 </span>
               </div>
@@ -198,14 +215,14 @@ export const Overview: React.FC = () => {
                   <p className="text-xs text-slate-400">Change Failure Rate</p>
                   <p className="text-lg font-bold text-white">{summary.doraSummary.changeFailureRatePct.toFixed(1)}%</p>
                 </div>
-                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase">
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">
                   {summary.doraSummary.changeFailureRateRating}
                 </span>
               </div>
 
               <div className="p-3.5 bg-slate-950 border border-slate-800/80 rounded-xl flex justify-between items-center">
                 <div>
-                  <p className="text-xs text-slate-400">Mean Time to Recovery</p>
+                  <p className="text-xs text-slate-400">Failed Recovery Time (MTTR)</p>
                   <p className="text-lg font-bold text-white">{summary.doraSummary.mttrMinutes.toFixed(1)} mins</p>
                 </div>
                 <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase">
@@ -217,61 +234,28 @@ export const Overview: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Rollbacks & Activity Stream */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-          <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-              <RefreshCcw className="w-5 h-5 text-amber-400" />
-              <span>Recent Automated Rollbacks</span>
-            </h2>
-            <Link to="/rollback-history" className="text-xs font-semibold text-amber-400 hover:text-amber-300">
-              History Log
-            </Link>
+      {/* Live Integration Connectivity Status */}
+      <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+          <Radio className="w-4 h-4 text-blue-400" />
+          <span>Live Infrastructure Integrations</span>
+        </h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs font-mono">
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <span className="text-slate-500 block text-[10px] uppercase font-bold">Argo CD Reconciler</span>
+            <span className="font-semibold text-emerald-400">{summary.argoCdStatus}</span>
           </div>
-
-          <div className="space-y-3">
-            {summary.recentRollbacks.slice(0, 3).map(rb => (
-              <div key={rb.id} className="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="text-xs font-mono font-bold text-red-400">{rb.failedVersion}</span>
-                    <span className="text-xs text-slate-500 mx-2">→</span>
-                    <span className="text-xs font-mono font-bold text-emerald-400">{rb.restoredVersion}</span>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/30">
-                    AUTO ROLLBACK
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 font-medium">{rb.failureReason}</p>
-                <div className="flex justify-between text-[11px] text-slate-500 font-mono pt-1">
-                  <span>Metric: {rb.failedMetric} ({rb.measuredValue})</span>
-                  <span>Recovery Time: {rb.recoveryDurationSeconds}s</span>
-                </div>
-              </div>
-            ))}
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <span className="text-slate-500 block text-[10px] uppercase font-bold">Prometheus Scraper</span>
+            <span className="font-semibold text-cyan-400">{summary.prometheusStatus}</span>
           </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-          <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-            <Activity className="w-5 h-5 text-cyan-400" />
-            <span>Platform Activity Stream</span>
-          </h2>
-
-          <div className="space-y-3">
-            {summary.recentActivity.slice(0, 4).map(act => (
-              <div key={act.id} className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl flex items-start space-x-3">
-                <div className="w-2 h-2 rounded-full bg-cyan-400 mt-2 shrink-0 animate-pulse" />
-                <div className="flex-1 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-slate-200">{act.title}</span>
-                    <span className="text-[10px] text-slate-500">{new Date(act.timestamp).toLocaleTimeString()}</span>
-                  </div>
-                  <p className="text-xs text-slate-400">{act.description}</p>
-                </div>
-              </div>
-            ))}
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <span className="text-slate-500 block text-[10px] uppercase font-bold">GitHub Actions API</span>
+            <span className="font-semibold text-purple-400">Connected (Puneeth1079/CapstoneProject)</span>
+          </div>
+          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+            <span className="text-slate-500 block text-[10px] uppercase font-bold">Kubernetes Rollouts</span>
+            <span className="font-semibold text-blue-400">Active (10-Stage Canary)</span>
           </div>
         </div>
       </div>

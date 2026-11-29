@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-control-center-backend
+  namespace: cloudcart-system
+  labels:
+    app: release-control-center-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: release-control-center-backend
+  template:
+    metadata:
+      labels:
+        app: release-control-center-backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/puneeth1079/capstoneproject/release-control-center-backend:v1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+          env:
+            - name: SERVER_PORT
+              value: "8082"
+            - name: ARGOCD_URL
+              value: "http://argocd-server.argocd.svc:80"
+            - name: PROMETHEUS_URL
+              value: "http://prometheus-k8s.monitoring.svc:9090"
+            - name: CLOUDCART_URL
+              value: "http://cloudcart-backend-stable.cloudcart-system.svc:8081"
+            - name: GITHUB_REPO
+              value: "Puneeth1079/CapstoneProject"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-control-center-backend
+  namespace: cloudcart-system
+  labels:
+    app: release-control-center-backend
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8082
+      targetPort: 8082
+      name: http
+  selector:
+    app: release-control-center-backend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-control-center-frontend
+  namespace: cloudcart-system
+  labels:
+    app: release-control-center-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: release-control-center-frontend
+  template:
+    metadata:
+      labels:
+        app: release-control-center-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/puneeth1079/capstoneproject/release-control-center-frontend:v1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-control-center-frontend
+  namespace: cloudcart-system
+  labels:
+    app: release-control-center-frontend
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3000
+      targetPort: 3000
+      name: http
+  selector:
+    app: release-control-center-frontend

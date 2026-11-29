@@ -17,6 +17,8 @@ public class MetricResponse {
 
     private String name;
     private String currentValue;
+    private String stableValue;
+    private String candidateValue;
     private String threshold;
     private String status; // PASS, FAIL, WARNING
     private String trend;  // STABLE, IMPROVING, DEGRADING

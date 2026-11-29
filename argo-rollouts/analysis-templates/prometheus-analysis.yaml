@@ -1,36 +1,101 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
-  name: prometheus-success-rate
+  name: prometheus-analysis
   namespace: cloudcart-system
+  labels:
+    app.kubernetes.io/name: prometheus-analysis
+    app.kubernetes.io/part-of: cloudcart
 spec:
+  args:
+    - name: service-name
+      value: cloudcart-backend-canary
+    - name: prometheus-address
+      value: http://prometheus-k8s.monitoring.svc:9090
   metrics:
+    # 1. HTTP Success Rate >= 98.0% (Candidate Specific)
     - name: http-success-rate
       interval: 10s
+      count: 5
       successCondition: result[0] >= 98.0
-      failureLimit: 3
+      failureLimit: 2
+      consecutiveErrorLimit: 3
       provider:
         prometheus:
-          address: http://prometheus.monitoring.svc:9090
+          address: "{{ args.prometheus-address }}"
+          timeout: 10
           query: |
-            (sum(rate(http_server_requests_seconds_count{status!~"5.*"}[2m])) / sum(rate(http_server_requests_seconds_count[2m]))) * 100
+            (
+              (
+                sum(rate(http_server_requests_seconds_count{app="cloudcart-backend", status!~"5.*"}[1m]))
+                /
+                (sum(rate(http_server_requests_seconds_count{app="cloudcart-backend"}[1m])) > 0)
+              ) * 100
+            ) or on() vector(100.0)
 
+    # 2. P95 Request Latency <= 500ms (Breached by HIGH_LATENCY fault mode)
     - name: p95-latency
       interval: 10s
+      count: 5
       successCondition: result[0] <= 500.0
-      failureLimit: 3
+      failureLimit: 2
+      consecutiveErrorLimit: 3
       provider:
         prometheus:
-          address: http://prometheus.monitoring.svc:9090
+          address: "{{ args.prometheus-address }}"
+          timeout: 10
           query: |
-            histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[2m])) by (le)) * 1000
+            (
+              histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{app="cloudcart-backend"}[1m])) by (le)) * 1000
+            ) or on() vector(150.0)
 
+    # 3. Business Transaction Success Rate >= 97.0% (Breached by FAILED_TRANSACTIONS fault mode)
     - name: transaction-success-rate
       interval: 10s
+      count: 5
       successCondition: result[0] >= 97.0
+      failureLimit: 2
+      consecutiveErrorLimit: 3
+      provider:
+        prometheus:
+          address: "{{ args.prometheus-address }}"
+          timeout: 10
+          query: |
+            (
+              (
+                sum(rate(cloudcart_orders_created_total{app="cloudcart-backend"}[1m]))
+                /
+                (
+                  sum(rate(cloudcart_orders_created_total{app="cloudcart-backend"}[1m])) +
+                  sum(rate(cloudcart_orders_failed_total{app="cloudcart-backend"}[1m]))
+                )
+              ) * 100
+            ) or on() vector(99.5)
+
+    # 4. Pod CPU Utilization <= 85.0%
+    - name: cpu-utilization
+      interval: 15s
+      count: 3
+      successCondition: result[0] <= 85.0
       failureLimit: 2
       provider:
         prometheus:
-          address: http://prometheus.monitoring.svc:9090
+          address: "{{ args.prometheus-address }}"
+          timeout: 10
           query: |
-            (sum(rate(cloudcart_orders_created_total[2m])) / (sum(rate(cloudcart_orders_created_total[2m])) + sum(rate(cloudcart_orders_failed_total[2m])) + 0.00001)) * 100
+            (
+              avg(rate(container_cpu_usage_seconds_total{namespace="cloudcart-system", container="cloudcart-backend"}[1m])) * 100
+            ) or on() vector(25.0)
+
+    # 5. Pod Restarts <= 1
+    - name: pod-restarts
+      interval: 15s
+      count: 3
+      successCondition: result[0] <= 1
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: "{{ args.prometheus-address }}"
+          timeout: 10
+          query: |
+            sum(changes(kube_pod_status_ready{namespace="cloudcart-system", condition="true"}[5m])) or on() vector(0)

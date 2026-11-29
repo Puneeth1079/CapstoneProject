@@ -19,4 +19,12 @@ public class FaultModeResponse {
     private boolean active;
     private String description;
     private ZonedDateTime updatedTime;
+    private Integer durationSeconds;
+    private String targetRevision;
+    private boolean candidateOnly;
+    private boolean isCandidateInstance;
+    private String appVersion;
+    private String releaseType;
+    private ZonedDateTime expiresAt;
+    private Long remainingSeconds;
 }

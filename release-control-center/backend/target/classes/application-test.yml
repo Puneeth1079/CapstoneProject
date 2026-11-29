@@ -33,7 +33,7 @@ devops:
     namespace: default
   github:
     api-url: https://api.github.com
-    repo: org/capstone-gitops-platform
+    repo: Puneeth1079/CapstoneProject
     token: test-token
   cloudcart:
     url: http://localhost:8081
